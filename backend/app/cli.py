@@ -328,7 +328,7 @@ def package_version():
     try:
         return version("grimoire-ai")
     except PackageNotFoundError:
-        return "0.1.0 (source checkout)"
+        return "0.10.0 (source checkout)"
 
 
 def read_bounded(path, limit):

@@ -45,7 +45,7 @@ def check_model(provider, task, model):
 @router.get("/health")
 async def health() -> dict:
     """Process liveness; dependency readiness is separate."""
-    return {"status": "ok", "version": "0.1.0"}
+    return {"status": "ok", "version": "0.10.0"}
 
 
 @router.get("/api/status")

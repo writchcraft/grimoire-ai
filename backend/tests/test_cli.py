@@ -35,7 +35,7 @@ def test_status_is_read_only(capsys, settings, monkeypatch):
     )
     code, data = invoke(capsys, "status", "--json")
     assert code == 0
-    assert data["version"].startswith("0.1.0")
+    assert data["version"].startswith("0.10.0")
     assert data["generation"]["state"] == "not_configured"
     assert data["vector_backend"] == "embedded Qdrant"
     assert data["readiness"] == "unverified/degraded"

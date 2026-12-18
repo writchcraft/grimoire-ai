@@ -2,17 +2,23 @@
 
 I built Grimoire to make it easier to troubleshoot the servers and services I run at home. I can search my setup notes, ask questions about them and check logs without sending those files to a cloud AI service.
 
-For example, if a website stops responding, I want to see which connection failed and how often. In this example, Grimoire found **four refused connections to `api:8080`** in six lines of sample logs. I can go straight to lines 2–5 and check the error myself.
+[Release v0.10.0](https://github.com/writchcraft/grimoire-ai/releases/tag/v0.10.0) · [Try the demo](docs/demo.md) · [Run locally](#quick-start) · [Read the tests](docs/validation.md)
+
+## From an error message to a source
+
+When a website stops responding, I start by checking which connection failed and how often. In this sample, Grimoire found **four refused connections to `api:8080`** in six lines of sample logs. I can go straight to lines 2–5 and check the error myself.
 
 ![Grimoire showing four connection errors, one warning and the original lines from a fictional proxy log](docs/screenshots/log-analysis.png)
 
 *I used Python to count errors and group repeated messages. This part works with the AI model switched off. The log tells me the connection failed, but I'd still need to check why.*
 
-[Try the demo](docs/demo.md) · [Run locally](#quick-start) · [Read the tests](docs/validation.md) · [Explore the code](#repository-structure)
+I can save the investigation as a [Markdown report](docs/screenshots/incident.png). If I need to check which port a service should use, I can ask the assistant to look it up in my setup notes.
 
 ## How the AI finds an answer
 
 Say I ask **“What port does Grafana use?”** My [example setup notes](data/examples/monitoring.md) list Grafana on port 3000 and Prometheus on 9090. Both numbers appear together, so I want to see which line supports the answer.
+
+![Grimoire answering the Grafana question with the supporting lines from monitoring.md](docs/screenshots/assistant.png)
 
 1. **Python** splits the uploaded notes into shorter sections and keeps track of the filename and line numbers. I used **SQLite** to store those sections and search for exact terms such as `3000`.
 2. **MiniLM** converts each section and the question into lists of numbers called embeddings. **Qdrant** compares them to [find passages with similar meaning](backend/app/rag/retrieval.py), even when I phrase the question differently.
@@ -58,7 +64,7 @@ I used **FastAPI** to connect the Python backend to a browser interface written 
 
 I tested local generation and document search on Windows with Qwen2.5 1.5B and MiniLM, including restart and [backup and restore](docs/deployment-report.md). The [model tests](docs/real-model-acceptance.md) caught mistakes in log summaries. That's why the original log lines remain visible alongside any optional AI explanation.
 
-**Version 0.1.0 is for one trusted user.** It has no login screen. Keep it on localhost and avoid uploading secrets. Linux and Docker deployment still need end-to-end testing.
+**Version 0.10.0 is for one trusted user.** It has no login screen. Keep it on localhost and avoid uploading secrets. Linux and Docker deployment still need end-to-end testing.
 
 ## Quick start
 
@@ -179,6 +185,9 @@ The last three settings need shell variables for native mode or explicit Compose
 | POST | `/api/documents/upload` | Multipart file and optional service label |
 | POST | `/api/documents/ingest` | Supplied text, filename, source label and service |
 | GET / DELETE | `/api/documents`, `/api/documents/{id}` | List metadata / remove document, chunks and vectors |
+| POST | `/api/documents/{id}/activate` | Make an archived revision current for search and chat |
+| GET / POST | `/api/conversations` | List saved chats or save a completed turn |
+| GET / POST / DELETE | `/api/conversations/{id}` | Reopen, rename or delete a saved chat |
 | GET | `/api/search?q=...` | Text/inventory search; optional `service`, `document_type`, `source`, `limit` |
 | POST | `/api/logs/analyse` | Patterns and optional explanation |
 | POST | `/api/incidents/summarise` | Markdown incident from logs/notes |
@@ -257,7 +266,7 @@ Tests use provider fakes, fake native bindings and HTTPX mock transports. They r
 
 ## Security and privacy
 
-Only the frontend is host-published, on loopback. There is no authentication in v0.1; do not expose it to a LAN or internet without an authenticated TLS gateway. Trusted Host validation and same-origin write checks reduce browser-origin attacks. Backend and Ollama ports stay private.
+Only the frontend is host-published, on loopback. The app has no built-in authentication, so do not expose it to a LAN or internet without an authenticated TLS gateway. Trusted Host validation and same-origin write checks reduce browser-origin attacks. Backend and Ollama ports stay private.
 
 Uploads have byte limits, sanitized filenames, UTF-8/binary validation and safe parsing. There is no dynamic evaluation, shell or infrastructure execution. The UI renders untrusted content as text. No cloud AI or telemetry exporter is enabled by default.
 
@@ -272,6 +281,6 @@ Prompt injection remains a risk: source text is untrusted, models may ignore ins
 
 ## Roadmap
 
-Next I want to test Linux deployment and recovery, check answers against a fresh set of questions and make it easier to update indexed documents.
+Next I want to test Linux deployment and recovery, check answers against a fresh set of questions and compare revisions side by side before switching between them.
 
 [DNS checks](docs/dns-inspection.md) · [TCP connections](docs/tcp-diagnostics.md) · [TLS certificates](docs/tls-inspection.md) · [Security](docs/security.md) · [MIT licence](LICENSE)
