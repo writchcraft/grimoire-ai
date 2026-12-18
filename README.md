@@ -1,49 +1,48 @@
-# Grimoire — local infrastructure assistant
+# Grimoire AI | A local assistant for my home lab
 
-**Self-hosted AI for understanding your homelab.** Search local runbooks, investigate supplied logs, and answer infrastructure questions with source evidence.
+I built Grimoire to make it easier to troubleshoot the servers and services I run at home. I can search my setup notes, ask questions about them and check logs without sending those files to a cloud AI service.
 
-Grimoire combines local inference, document retrieval, log inspection, incident reports and a service inventory in one self-hosted workspace. It does not run infrastructure commands. Generation runs in-process through llama-cpp-python and a local GGUF model. Ollama is an optional compatibility provider; Grimoire no longer requires it. Embeddings use a separate local model.
+For example, if a website stops responding, I want to see which connection failed and how often. In this example, Grimoire found **four refused connections to `api:8080`** in six lines of sample logs. I can go straight to lines 2–5 and check the error myself.
 
-**Local infrastructure → local data → retrieval / analysis → local inference → evidence → troubleshooting.**
+![Grimoire showing four connection errors, one warning and the original lines from a fictional proxy log](docs/screenshots/log-analysis.png)
 
-**Stack:** Python · FastAPI · llama.cpp / GGUF · SQLite FTS5 · Qdrant · vanilla JavaScript · Docker.
+*I used Python to count errors and group repeated messages. This part works with the AI model switched off. The log tells me the connection failed, but I'd still need to check why.*
 
-[Run locally](#quick-start) · [Demo walkthrough](docs/demo.md) · [Architecture](docs/architecture.md) · [Security](docs/security.md) · [Verification results](docs/validation.md) · [Code map](#repository-structure)
+[Try the demo](docs/demo.md) · [Run locally](#quick-start) · [Read the tests](docs/validation.md) · [Explore the code](#repository-structure)
 
-**Status: v0.1.0 · single-user initial implementation.** Core workflows run with local Qwen 1.5B and MiniLM weights. Restart and backup/restore have executed with real models on Windows. Windows-native acceptance is verified within the documented scope, and the current-environment milestone is closed. Linux and Docker acceptance are intentionally **DEFERRED / NOT YET TESTED** as future deployment tasks; they do not block continued development or a supervised first read-only homelab integration on Windows. See [Linux deployment and recovery](docs/deployment.md), [deployment results](docs/deployment-report.md), [AI reliability results](docs/real-model-acceptance.md#reliability-milestone) and [limitations](#current-limitations).
+## How the AI finds an answer
 
-## Why Grimoire?
+Say I ask **“What port does Grafana use?”** My [example setup notes](data/examples/monitoring.md) list Grafana on port 3000 and Prometheus on 9090. Both numbers appear together, so I want to see which line supports the answer.
 
-A homelab accumulates Compose files, service addresses, runbooks, troubleshooting notes and logs. Finding the right evidence during an incident becomes its own task. Grimoire puts that material within reach while keeping filenames, excerpts and line numbers attached to retrieved answers.
+1. **Python** splits the uploaded notes into shorter sections and keeps track of the filename and line numbers. I used **SQLite** to store those sections and search for exact terms such as `3000`.
+2. **MiniLM** converts each section and the question into lists of numbers called embeddings. **Qdrant** compares them to [find passages with similar meaning](backend/app/rag/retrieval.py), even when I phrase the question differently.
+3. **Qwen** runs on my machine through **llama.cpp**. In knowledge mode, Grimoire uses the retrieved passages to answer and shows the sources. If nothing meets the search threshold, it says it couldn't find enough information.
 
-It is also useful without a model: search indexed text and service records, identify log error patterns, and export an incident outline. The original project vision is preserved in [this planning document](docs/vision-original.md); this README describes what is actually implemented.
+This approach is called **retrieval-augmented generation (RAG)**. I can update a setup guide and index the new version without training a model. I still check the citations because even a correct quote can come from outdated notes.
 
-## Implemented workflows
+## What else I can check
 
-Manual HTTP/HTTPS monitoring is available through Services, the CLI and the API. Saved live
-observations are separate from indexed documentation and optional AI interpretation. See
-[service monitoring](docs/service-monitoring.md) for safe configuration, limits, evidence and
-real local acceptance. No continuous monitoring or infrastructure control is enabled.
+I used **FastAPI** to connect the Python backend to a browser interface written in JavaScript. From there I can do three things that help during an investigation.
 
-Read-only [DNS inspection](docs/dns-inspection.md) reuses configured hostnames and
-adds A/AAAA addresses, canonical-name hints and bounded history as distinct live
-evidence. Use **Inspect DNS** in Services or `grimoire services dns [service] --json`.
-See the [DNS acceptance report](docs/dns-report.md) for local checks and regressions.
+- [Analyse logs](backend/app/services/log_analysis.py), add my own notes and download a Markdown incident report.
+- Check whether a service name resolves to an address, a port accepts connections, an HTTPS certificate is valid or a web page responds. These [manual checks](docs/service-monitoring.md) stay separate from what my notes say.
+- Inspect [Windows system information](docs/host-inspection.md) and [recent events](docs/windows-events.md) with read-only access. Grimoire can't restart services or run shell commands for me.
 
-| Workflow | What works now |
-| --- | --- |
-| Assistant | Provider-based local chat with streaming, general/knowledge modes, bounded conversation context, stop control and provider errors |
-| Knowledge | UTF-8 Markdown, TXT, JSON, YAML/YML and LOG uploads; syntax validation; structure-aware chunking; local embeddings; deduplication and deletion |
-| Evidence | Qdrant cosine retrieval, configurable threshold, numbered excerpts with paths/chunks/line ranges; refusal when no evidence meets the threshold |
-| Search | SQLite full-text search across text, filenames, source labels and services; type/service/source filters; no inference needed |
-| Logs | Heuristic severity counts, repeated failures, evidence line numbers and optional model explanation |
-| Incidents | Downloadable Markdown with observed window, symptoms, events, operator notes, hypotheses and uncertainty |
-| Inventory | Persistent service records: hosts, VMs, containers, databases, proxies, monitoring and network devices; addresses, ports, URLs, dependencies and tags |
-| Operations | Structured JSON logs, request IDs, liveness/readiness separation, persistent volume, non-root app containers and CI definitions |
+[Service inventory](docs/screenshots/services.png) · [Document uploads](docs/screenshots/knowledge.png) · [Incident report](docs/screenshots/incident.png) · [Assistant](docs/screenshots/assistant.png)
+
+## What I tested
+
+I tested local generation and document search on Windows with Qwen2.5 1.5B and MiniLM, including restart and [backup and restore](docs/deployment-report.md). The [model tests](docs/real-model-acceptance.md) caught mistakes in log summaries. That's why the original log lines remain visible alongside any optional AI explanation.
+
+**Version 0.1.0 is for one trusted user.** It has no login screen. Keep it on localhost and avoid uploading secrets. Linux and Docker deployment still need end-to-end testing.
 
 ## Quick start
 
-Linux with Docker Engine and Compose v2 is the primary deployment target. The supplied image builds a CPU llama-cpp-python runtime; CUDA is not required. Provision the existing preferred Qwen2.5-1.5B Q4_K_M generation model and separate MiniLM F16 embedding GGUF; [the pinned revisions and checksums](docs/acceptance-models.json) record the tested files. Model licenses and hardware requirements depend on the files you choose. Follow the [deployment guide](docs/deployment.md) for Linux setup and the current acceptance boundary.
+For the Windows setup I tested, follow the [native Python instructions](docs/setup.md). You can try **Logs & incidents** without downloading a model. For chat and document search, use the [tested model files and checksums](docs/acceptance-models.json).
+
+### Docker Compose
+
+The [Linux guide](docs/deployment.md) covers Docker Engine and Compose v2. The image uses the CPU, so CUDA is optional. Supply both GGUF model files before starting.
 
 ```bash
 git clone https://github.com/writchcraft/grimoire-ai.git
@@ -85,18 +84,6 @@ grimoire evaluate --json --output .cache/evaluation.json
 
 `serve` runs the UI/API on loopback port 7864. Other commands include `models list`, `models inspect`, explicit `models verify`, `knowledge search "grafana port"`, `logs analyse example.log`, `demo`, and `validate`. `backup create <directory>` snapshots persistent state; `backup restore <backup> <new-data-directory>` validates and restores it. Diagnostics support `--json` and never download weights or install dependencies. See [CLI behavior](docs/setup.md#command-line-interface) and [backup/restore](docs/deployment.md#backup-and-restore).
 
-## Interface
-
-Screenshots captured on 8 November 2026 show the current native-provider UI with no model weights configured. Log, incident and service content is fictional demo data. Host and Windows Events views are shown before inspection; no live checks or successful model inference are implied.
-
-![Grimoire infrastructure assistant](docs/screenshots/assistant.png)
-
-[Knowledge and upload](docs/screenshots/knowledge.png) · [This host](docs/screenshots/host.png) · [Windows Events](docs/screenshots/events.png) · [Log evidence](docs/screenshots/logs.png) · [Incident report](docs/screenshots/incident.png)
-
-Service inventory includes manual HTTP, TCP and DNS inspection controls, with saved observations kept separate from indexed documentation.
-
-![Grimoire service inventory with HTTP, TCP and DNS inspection controls](docs/screenshots/services.png)
-
 ## Architecture
 
 ```mermaid
@@ -120,9 +107,10 @@ flowchart TD
     DB -->|rebuild on startup| Vector
 ```
 
-Python 3.12+, FastAPI/Pydantic, llama-cpp-python, HTTPX, SQLite FTS5, Qdrant local mode, vanilla JavaScript modules and Nginx. No frontend build step, external fonts or CDNs are required.
+SQLite keeps the documents and embeddings on disk. Grimoire rebuilds the Qdrant search index in memory when it starts. [Architecture decisions](docs/architecture.md)
 
-SQLite is the durable source of truth, including embeddings. Qdrant holds an in-memory local vector index rebuilt at startup. This gives a single persistence boundary for a small single-process installation. PostgreSQL and a separate vector service are deferred until scale or multiple users justify them. Read the [architecture decisions](docs/architecture.md).
+<details>
+<summary>Configuration, API endpoints and model selection</summary>
 
 ## Configuration
 
@@ -184,6 +172,12 @@ curl 'http://localhost:7864/api/search?q=3000&document_type=md'
 ```
 
 Streams emit `sources`, `token`, then `done`. Knowledge responses are buffered until validation completes; general chat streams tokens. Failures emit `error` without `done`, potentially after HTTP 200. In knowledge mode, `grounded` means selected complete evidence lines passed source/excerpt checks, not that the evidence is true or relevant. `claims` maps excerpts to retrieved labels. `quality` distinguishes validated selections, insufficient evidence and rejected model output. General chat remains unvalidated.
+
+## Generation registry and routing
+
+I can [register several local models](docs/models.md) and choose one in the browser or CLI. Auto uses the 1.5B model. Only one generation model loads at a time. The separate embedding model stays the same so the search index remains usable. [Model comparison results](docs/routing/report.md)
+
+</details>
 
 ## Repository structure
 
@@ -247,64 +241,13 @@ Prompt injection remains a risk: source text is untrusted, models may ignore ins
 
 ## Current limitations
 
-- The original [held-out assessment](docs/heldout/report.md) is preserved. The [reliability follow-up](docs/heldout/after-general-fixes-report.md) reached 22/22 supported and oracle QA, 5/5 refusals and 2/2 adversarial passes. These exposed suites now provide regression checks; see [routing measurements](docs/routing/report.md) for the current milestone.
-- Real native CPU loading, generation, embeddings, RAG, CLI and browser workflows have executed with Qwen2.5 1.5B and MiniLM. [Measured acceptance results](docs/real-model-acceptance.md) document citation adherence and log-summary inaccuracies, plus process-level offline checks. Docker remains blocked because its CLI is unavailable. Ordinary tests remain weightless.
-- Single process, single trusted operator, local-scale corpus. Qdrant rebuilds in RAM; do not run multiple backend workers against one directory.
-- Use one backend worker. Native generation is serialized; cancellation waits for the current native call. CPU latency/RAM depend on model and context. GPU requires a compatible runtime build.
-- Knowledge answers use explicit answer slots and source-bound fact IDs. Complete evidence lines retain negation and scope; missing parts are marked unknown and alternative records stay separate. One constrained model call feeds deterministic rendering and citations. Selection relevance and outdated documentation still need review; empty retrieval refuses deterministically.
-- Chunking uses document structure and bounded long-line splits, not complete semantic/AST parsing. UTF-8 text only; no PDFs, images or compressed logs.
-- Log severity/repetition are heuristics, not anomaly detection. Event output is capped at 80; the model sees up to 12 complete highlighted events within a 5,000-character JSON event budget. Interpretation uses a small validated symptom vocabulary and fixed cautious explanations. Time ranges follow input order, without timezone normalization.
-- Inventory is searchable but not automatically embedded. No source watchers, ingestion jobs, inventory editing or durable conversations yet. Chat history lives in the tab.
-- No authentication, multi-user access roles or Prometheus metrics endpoint. Resource controls and backup/restore need further operational validation.
+- Run one backend worker per data directory. The in-memory search index is intended for a small collection of documents.
+- Upload UTF-8 text files. PDFs, images and compressed logs aren't supported. Chat history stays in the browser tab.
+- The log analyser uses patterns and counts. It shows up to 80 events and sends at most 12 highlighted events to the optional local model. Time ranges follow the order of the input.
+- The [follow-up tests](docs/heldout/after-general-fixes-report.md) passed 22 question sets and five cases where the assistant should decline to answer. I used these examples while improving Grimoire, so they can't predict accuracy on unfamiliar documents.
 
 ## Roadmap
 
-- [x] Milestone 1: chat, provider abstraction, UI, health/configuration/errors, Docker definitions
-- [x] Milestone 2: ingestion, embeddings, local retrieval, citations, lexical search
-- [x] Milestone 3: log evidence, optional explanation, incident Markdown
-- [x] Milestone 4 initial scope: service inventory, UI polish, tests, request observability
-- [x] Windows CPU real-model operational acceptance (see quality limitations in the validation record)
-- [x] Labelled retrieval/evidence evaluation and deterministic output validation (see measured results)
-- [x] Held-out reliability hardening and deterministic local generation registry/policy selection
-- [ ] Next: Linux Compose and backup/restore rehearsal; independent unseen reliability assessment
-- [ ] Later: indexing jobs, incremental reindex, inventory updates/RAG and authentication
-- [ ] Future: Prometheus/Grafana, Docker/Proxmox, Home Assistant, Wazuh, alert summaries, read-only diagnostics, dependency maps, multiple providers and MCP
+Next I want to test Linux deployment and recovery, check answers against a fresh set of questions and make it easier to update indexed documents.
 
-Future integrations are not implemented. [MIT license](LICENSE).
-
-
-### Evidence preservation follow-up — 29 October 2026
-
-The [FIRST RUN vs AFTER GENERAL FIXES report](docs/heldout/after-general-fixes-report.md)
-records 22/22 complete held-out packets, 22/22 retrieved and oracle QA, 5/5
-unsupported refusals in both modes, and 2/2 adversarial passes. Frozen development
-results remain perfect. The original first-run files and classifications are
-unchanged. These are exposed diagnostic regression results; no routing or new
-model was added. The final gate passes 332 backend and four frontend tests.
-
-## Windows host inspections
-
-Read-only Windows host inventory is available through `grimoire host status`, `/api/host` and
-**This host** in the UI. It includes deterministic OS/resources/disks/interfaces and bounded
-Windows service inspections, explicit service mapping and local incident evidence. No host control
-or model inventory transport is added. See the [host guide](docs/host-inspection.md) and
-[Windows acceptance and regression report](docs/host-report.md).
-
-## Generation registry and routing
-
-Generation model selection is deterministic and remains local. Set `GRIMOIRE_MODEL_REGISTRY_PATH` to a YAML/JSON registry; the [example](docs/models.example.yaml) registers the existing 1.5B default and optional 3B model. Auto stays on 1.5B for all tasks. Models load lazily, with one generation model owned at a time, and embedding identity remains isolated. No cloud or implicit Ollama fallback is introduced.
-
-Use `grimoire models list`, `models inspect <id>`, `models policy`, `models test <id>`, or `grimoire chat "question" --model <id> --debug`. The web composer has a collapsed model selector; Auto remains the default. See [configuration, policies and lifecycle](docs/models.md) and [measured routing value](docs/routing/report.md). Every indexed QA/log/incident route retains the same validators.
-
-TLS certificate inspection is read-only and reuses configured HTTPS monitors. See the [TLS guide](docs/tls-inspection.md) and [acceptance report](docs/tls-report.md).
-
-Windows host events are available through `grimoire events`, `/api/events`, and **Logs & incidents → Windows Events**. Reads are bounded, read-only and local. System/Application are supported; inaccessible Security logs are a normal state. See [Windows Event Log inspection](docs/windows-events.md) for filters, permissions, privacy controls and platform limitations, and [the milestone report](docs/windows-events-report.md) for acceptance/regression results.
-
-
-### TCP connectivity diagnostics
-
-Known service ports can now be checked with `grimoire services tcp [service] --json`.
-A deliberate single-target check is available as `grimoire network tcp HOST PORT --json`.
-The Services view includes TCP status, latency, timestamps and recent samples.
-See [TCP diagnostics](docs/tcp-diagnostics.md) for inventory selection, safety bounds,
-independent DNS/TCP/TLS/HTTP evidence and Windows service/event correlation.
+[DNS checks](docs/dns-inspection.md) · [TCP connections](docs/tcp-diagnostics.md) · [TLS certificates](docs/tls-inspection.md) · [Security](docs/security.md) · [MIT licence](LICENSE)
