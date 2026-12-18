@@ -58,9 +58,18 @@
       </header>
       <div id="notice" class="notice" role="status" hidden></div>
       <section id="view-chat" class="view chat-view">
+        <dialog id="archive">
+          <button class="text-button" id="close-archive">Close</button>
+          <h2>Saved conversations</h2>
+          <p>Stored on this server, including quoted document excerpts. Delete saved chats separately from documents.</p>
+          <input id="find-thread" type="search" aria-label="Search titles" placeholder="Search titles" />
+          <div id="threads"></div>
+        </dialog>
         <div class="chat-toolbar">
           <div>
-            Conversation
+            <button class="text-button" id="saved">Saved chats</button>
+            <label><input type="checkbox" id="remember" /> Save locally</label>
+            <span id="current-thread"></span>
           </div>
           <button id="clear-chat" class="text-button">
             New conversation

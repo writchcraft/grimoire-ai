@@ -32,7 +32,7 @@ All untrusted UI text uses DOM text nodes, never `innerHTML`. Responses and repo
 
 ## Retention
 
-Chat lives in the browser tab and is not persisted by Grimoire's backend. Application logs exclude bodies, query strings, model responses and provider exceptions. They include request IDs, route templates and timing. Generic unexpected-error events reduce leakage but limit debugging detail.
+Saving is opt-in. Saved chat text and source excerpts persist unencrypted in conversations.sqlite3. Restrict access to the server, data directory and backups. Deleting a document does not erase excerpts from saved conversations. Application logs exclude bodies, query strings, model responses and provider exceptions. They include request IDs, route templates and timing. Generic unexpected-error events reduce leakage but limit debugging detail.
 
 Document deletion removes SQL metadata/chunks/full-text rows/embeddings and vector points. Semantic hits must join SQL, so stale points cannot expose deleted text. Restart rebuilds the index. This is logical deletion, not secure erasure: SQLite free pages/WAL, memory and backups can retain data. Follow encrypted-volume and backup-retention procedures for sensitive disposal.
 

@@ -1053,3 +1053,16 @@ body { display: block; }
 }
 
 select option { background: #241831; color: var(--text); }
+
+.chat-toolbar, .chat-toolbar > div {flex-wrap:wrap}
+.chat-toolbar label {display:flex;align-items:center;gap:6px}
+#remember {width:auto;accent-color:var(--accent)}
+#current-thread {max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#archive {background:#1b1228;color:inherit;border:1px solid var(--border);border-radius:18px;width:min(620px,94vw);padding:28px}
+#archive::backdrop {background:#0a0711a8}
+#close-archive {float:right}
+#archive p,.turn-info {color:var(--muted);font-size:13px;line-height:1.6}
+#threads {margin-top:18px}
+.thread-row:not([hidden]) {display:flex;align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--border)}
+.thread-row button:first-child {flex:1;text-align:left;overflow-wrap:anywhere;min-width:0;font-size:16px}
+.turn-info {display:block;margin-top:5px}

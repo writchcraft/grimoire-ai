@@ -7,6 +7,8 @@ import { api, jsonApi, readEvents, modelStatus } from "./api.js";
 
 const $ = (selector) => document.querySelector(selector);
 let history = [];
+let activeThread = null;
+const archivePath = "/api/conversations";
 let controller = null;
 let reportUrl = null;
 const titles = {
@@ -139,6 +141,12 @@ $("#chat-form").addEventListener("submit", async (event) => {
   if (!message || controller) return;
   notice();
   const mode = $("#chat-mode").value;
+  const model = $("#generation-model").value === "auto"
+    ? $("#model-tag").textContent : $("#generation-model").value;
+  const save = $("#remember").checked;
+  const sources = [];
+  let live = false;
+  $("#saved").disabled = $("#remember").disabled = true;
   addMessage("user", message);
   $("#chat-input").value = "";
   const assistant = addMessage("assistant", "Searching for context…");
@@ -166,11 +174,14 @@ $("#chat-form").addEventListener("submit", async (event) => {
     for await (const item of readEvents(response)) {
       if (item.type === "sources") {
         assistant.body.textContent = "Thinking locally…";
+        sources.push(...item.sources);
+        live ||= item.sources.some(source => source.evidence_type === "live_observation");
         attachSources(assistant.node, item.sources);
       } else if (item.type === "token") {
         answer += item.content;
         assistant.body.textContent = answer;
       } else if (item.type === "live") {
+        live = true;
         hostEventAnswer ||= item.live.some(e => e.evidence_type === "windows_event");
         const details = element("details", "sources");
         details.append(element("summary", "", "LIVE OBSERVATION - evidence"));
@@ -193,12 +204,25 @@ $("#chat-form").addEventListener("submit", async (event) => {
       { role: "user", content: message },
       { role: "assistant", content: answer.slice(-8000) },
     );
+    if (save && live) notice("Live observations stay out of saved chats.");
+    if (save && !live && answer.trim()) {
+      try {
+        const saved = await jsonApi(archivePath, {
+          thread: activeThread, question: message, answer, mode, model, sources,
+        });
+        if (!activeThread) $("#current-thread").textContent = message.slice(0, 80);
+        activeThread = saved.id;
+      } catch (err) {
+        notice("Reply shown but not saved. " + err.message);
+      }
+    }
   } catch (error) {
     assistant.node.classList.add("error");
     assistant.body.textContent =
       (answer ? answer + "\n\n" : "") +
       (error.name === "AbortError" ? "Response stopped." : error.message);
   } finally {
+    $("#saved").disabled = $("#remember").disabled = false;
     controller = null;
     $("#send-chat").hidden = false;
     $("#stop-chat").hidden = true;
@@ -215,6 +239,9 @@ $("#chat-input").addEventListener("keydown", (event) => {
 });
 $("#stop-chat").addEventListener("click", () => controller?.abort());
 $("#clear-chat").addEventListener("click", () => {
+  activeThread = null;
+  $("#current-thread").textContent = "";
+  $("#chat-input").value = "";
   history = [];
   document.querySelectorAll(".message").forEach((node) => node.remove());
   $("#welcome").hidden = false;
@@ -224,6 +251,81 @@ $("#clear-chat").addEventListener("click", () => {
 $("#chat-mode").addEventListener("change", () => {
   history = [];
 });
+
+const archive = $("#archive");
+$("#close-archive").onclick = () => archive.close();
+
+function filterTitles() {
+  const query = $("#find-thread").value.trim().toLowerCase();
+  for (const row of $("#threads").children)
+    row.hidden = !row.dataset.title.includes(query);
+}
+$("#find-thread").oninput = filterTitles;
+
+async function showThreads() {
+  const rows = await jsonApi(archivePath);
+  const list = $("#threads");
+  list.replaceChildren();
+  if (!rows.length) list.textContent = "No saved chats yet. Turn on Save locally before asking a question.";
+  for (const thread of rows) {
+    const path = archivePath + "/" + thread.id;
+    const row = element("div", "thread-row");
+    row.dataset.title = thread.title.toLowerCase();
+    function action(label, handler) {
+      const button = element("button", "text-button", label);
+      button.onclick = async () => {
+        archive.inert = true;
+        try { await handler(); }
+        catch (err) { archive.close(); notice(err.message); }
+        finally { archive.inert = false; }
+      };
+      row.append(button);
+      return button;
+    }
+    const open = action(thread.title, async () => {
+      const turns = await jsonApi(path);
+      archive.close();
+      $("#clear-chat").click();
+      activeThread = thread.id;
+      $("#current-thread").textContent = thread.title;
+      $("#remember").checked = true;
+      for (const turn of turns) {
+        if ($("#chat-mode").value !== turn.mode) history = [];
+        $("#chat-mode").value = turn.mode;
+        addMessage("user", turn.question);
+        const reply = addMessage("assistant", turn.answer);
+        reply.node.append(element("small", "turn-info",
+          new Date(turn.stamp).toLocaleString() + " · " + turn.model));
+        attachSources(reply.node, turn.sources);
+        history.push({role:"user",content:turn.question},
+          {role:"assistant",content:turn.answer.slice(-8000)});
+      }
+      scrollChat();
+    });
+    open.append(element("small", "turn-info", new Date(thread.updated).toLocaleString()));
+    action("Rename", async () => {
+      const title = prompt("Conversation title", thread.title)?.trim();
+      if (!title) return;
+      await jsonApi(path, {title});
+      if (activeThread === thread.id) $("#current-thread").textContent = title;
+      await showThreads();
+    });
+    action("Delete", async () => {
+      if (!confirm("Delete this conversation and its saved excerpts?")) return;
+      await api(path, {method:"DELETE"});
+      if (activeThread === thread.id) $("#clear-chat").click();
+      await showThreads();
+    });
+    list.append(row);
+  }
+  filterTitles();
+}
+$("#saved").onclick = async () => {
+  $("#find-thread").value = "";
+  archive.showModal();
+  try { await showThreads(); }
+  catch (err) { archive.close(); notice(err.message); }
+};
 
 async function loadDocuments() {
   const docs = await jsonApi("/api/documents");

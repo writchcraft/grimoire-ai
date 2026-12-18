@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.ai.base import EmbeddingProvider, ModelProvider
+from app.api.conversations import router as conversations
 from app.api.routes import router
 from app.core.config import Settings
 from app.core.errors import DocumentError, ProviderError
@@ -48,6 +49,7 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(RequestGuard, max_bytes=settings.max_upload_bytes + 65_536)
     app.include_router(router)
+    app.include_router(conversations)
 
     @app.exception_handler(DocumentError)
     async def invalid_document(request: Request, exc: DocumentError):

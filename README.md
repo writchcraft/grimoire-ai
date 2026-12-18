@@ -20,6 +20,18 @@ Say I ask **“What port does Grafana use?”** My [example setup notes](data/ex
 
 This approach is called **retrieval-augmented generation (RAG)**. I can update a setup guide and index the new version without training a model. I still check the citations because even a correct quote can come from outdated notes.
 
+## Picking up an investigation later
+
+I added **Saved chats** so I could close the browser and come back to an answer with the source material still attached. In this example I renamed the Grafana conversation, searched for it and reopened the original answer about port 3000.
+
+![Saved conversations with search, rename and delete controls for three example questions](docs/screenshots/history.png)
+
+Tick **Save locally** before sending a question. Open **Saved chats** to search titles, rename a conversation, continue it or delete it. Reopening a saved conversation turns saving on for follow-up questions. Untick the box to stop saving new replies.
+
+I used [FastAPI and SQLite](backend/app/api/conversations.py) to store completed questions and answers, timestamps, the model selection and quoted sources. The browser skips live observations and interrupted replies. Only the most recent 12 messages go back into the chat request, and switching modes resets that context.
+
+Saving is off by default. Saved conversations live on the server in `conversations.sqlite3` under the data directory. Anyone with access to this single-user app can read them. Quoted excerpts remain in saved chats even after you delete the source file. Delete the chat separately to remove its saved copy.
+
 ## What else I can check
 
 I used **FastAPI** to connect the Python backend to a browser interface written in JavaScript. From there I can do three things that help during an investigation.
@@ -242,7 +254,7 @@ Prompt injection remains a risk: source text is untrusted, models may ignore ins
 ## Current limitations
 
 - Run one backend worker per data directory. The in-memory search index is intended for a small collection of documents.
-- Upload UTF-8 text files. PDFs, images and compressed logs aren't supported. Chat history stays in the browser tab.
+- Upload UTF-8 text files. PDFs, images and compressed logs aren't supported. Unsaved chats disappear when the tab closes.
 - The log analyser uses patterns and counts. It shows up to 80 events and sends at most 12 highlighted events to the optional local model. Time ranges follow the order of the input.
 - The [follow-up tests](docs/heldout/after-general-fixes-report.md) passed 22 question sets and five cases where the assistant should decline to answer. I used these examples while improving Grimoire, so they can't predict accuracy on unfamiliar documents.
 
