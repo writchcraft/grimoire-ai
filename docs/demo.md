@@ -10,7 +10,7 @@ For a model-free preview, install the base development dependencies and run `pyt
 
 ## Evidence walkthrough
 
-1. In **Knowledge**, upload `monitoring.md`, `reverse-proxy.yaml` and `database.json`. Keep default metadata. Re-upload `monitoring.md`: the document count should stay at three. Changing content or metadata creates another version; delete obsolete versions explicitly.
+1. In **Knowledge**, upload `monitoring.md`, `reverse-proxy.yaml` and `database.json`. Keep default metadata. Re-upload `monitoring.md`: the document count should stay at three. Edit a port and upload the same file with the same service label. The new revision becomes current. Use Make current on the previous revision to roll back, then search for the original port.
 2. Search for `3000`. Expect the monitoring endpoint excerpt. Search does not use generation or embeddings.
 3. In **Assistant → Indexed knowledge**, ask “What port does Grafana use?” Expand retrieved sources. Expected answer: TCP **3000**, with an `[S…]` label corresponding to `monitoring.md` under **Endpoints**. Compare the excerpt and line range with the original file. Labels are request-local and ranking depends on the embedding model.
 4. Ask “How is PostgreSQL configured?” Expected evidence is `database.json`: TCP **5432**, `max_connections: 100`, `shared_buffers: 256MB`. Ask “How do I restart my reverse proxy?” Expected evidence is the advisory command and interruption warning in `reverse-proxy.yaml`. Grimoire must not execute it.

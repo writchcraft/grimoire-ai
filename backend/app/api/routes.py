@@ -252,6 +252,13 @@ def documents(request: Request) -> list[dict]:
     return request.app.state.storage.documents()
 
 
+@router.post("/api/documents/{document_id}/activate")
+def activate_revision(document_id: UUID, request: Request) -> dict:
+    if not request.app.state.storage.activate(str(document_id)):
+        raise HTTPException(404, "Document not found")
+    return {"current": str(document_id)}
+
+
 @router.delete("/api/documents/{document_id}", status_code=204)
 def delete_document(document_id: UUID, request: Request) -> None:
     if not request.app.state.storage.delete_document(str(document_id)):

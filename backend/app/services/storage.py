@@ -100,6 +100,18 @@ class Storage:
                     document_type TEXT NOT NULL, service TEXT, ingested_at TEXT NOT NULL,
                     chunk_count INTEGER NOT NULL, content_hash TEXT NOT NULL UNIQUE
                 );
+                CREATE TABLE IF NOT EXISTS revision_choices (
+                    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE
+                );
+                CREATE VIEW IF NOT EXISTS revisions AS
+                    SELECT d.*,
+                        row_number() OVER (
+                            PARTITION BY source_path, service
+                            ORDER BY choice.document_id IS NOT NULL DESC,
+                                     ingested_at DESC, d.rowid DESC
+                        ) = 1 AS current,
+                        count(*) OVER (PARTITION BY source_path, service) AS versions
+                    FROM documents d LEFT JOIN revision_choices choice ON choice.document_id=d.id;
                 CREATE TABLE IF NOT EXISTS chunks (
                     id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id)
                     ON DELETE CASCADE, chunk_number INTEGER NOT NULL, line_start INTEGER NOT NULL,
@@ -282,6 +294,7 @@ class Storage:
                     )
                 ),
             )
+            self.clear_choice(db, document["id"])
             points = []
             if original is not None:
                 db.execute("INSERT INTO originals VALUES (?,?)", (document["id"], original))
@@ -320,10 +333,33 @@ class Storage:
                 raise
             return document
 
+    @staticmethod
+    def clear_choice(db, document_id):
+        db.execute(
+            """
+            DELETE FROM revision_choices WHERE document_id IN (
+                SELECT a.id FROM documents a JOIN documents b
+                ON a.source_path=b.source_path AND a.service IS b.service WHERE b.id=?
+            )
+        """,
+            (document_id,),
+        )
+
+    def activate(self, document_id: str) -> bool:
+        with self.lock, self.connect() as db:
+            if not db.execute("SELECT 1 FROM documents WHERE id=?", (document_id,)).fetchone():
+                return False
+            self.clear_choice(db, document_id)
+            db.execute("INSERT INTO revision_choices VALUES (?)", (document_id,))
+            return True
+
     def documents(self) -> list[dict]:
         with self.connect() as db:
             return [
-                dict(row) for row in db.execute("SELECT * FROM documents ORDER BY ingested_at DESC")
+                dict(row)
+                for row in db.execute(
+                    "SELECT * FROM revisions ORDER BY source_path,service,current DESC,ingested_at"
+                )
             ]
 
     def delete_document(self, document_id: str) -> bool:
@@ -375,7 +411,7 @@ class Storage:
                 SELECT c.*, d.filename, d.source_path, d.document_type, d.service,
                     bm25(chunk_search) AS rank
                 FROM chunk_search JOIN chunks c ON c.id=chunk_search.id
-                JOIN documents d ON d.id=c.document_id
+                JOIN revisions d ON d.id=c.document_id AND d.current=1
                 WHERE {" AND ".join(conditions)} ORDER BY rank LIMIT ?
             """,
                 [*parameters, limit],
@@ -389,20 +425,18 @@ class Storage:
             if self.dimension is None:
                 return []
             self.ensure_collection(len(vector))
-            # SQL service filtering happens before vector ranking via candidate IDs.
-            query_filter = None
-            if service:
-                ids = [
-                    row[0]
-                    for row in db.execute(
-                        "SELECT c.id FROM chunks c JOIN documents d ON c.document_id=d.id "
-                        "WHERE d.service=?",
-                        (service,),
-                    )
-                ]
-                if not ids:
-                    return []
-                query_filter = models.Filter(must=[models.HasIdCondition(has_id=ids)])
+            # Filter before ranking, so old versions cannot crowd out current hits.
+            ids = [
+                row[0]
+                for row in db.execute(
+                    "SELECT c.id FROM chunks c JOIN revisions d ON c.document_id=d.id "
+                    "WHERE d.current=1 AND (? IS NULL OR d.service=?)",
+                    (service, service),
+                )
+            ]
+            if not ids:
+                return []
+            query_filter = models.Filter(must=[models.HasIdCondition(has_id=ids)])
             points = self.vectors.query_points(
                 "chunks",
                 query=vector,

@@ -349,13 +349,34 @@ async function loadDocuments() {
       element(
         "small",
         "",
-        `${doc.source_path} · ${doc.chunk_count} chunks · ${doc.service || "unlabelled"} · ${new Date(doc.ingested_at).toLocaleDateString()}`,
+        `${doc.source_path} · ${doc.chunk_count} ${doc.chunk_count === 1 ? "chunk" : "chunks"} · ${doc.service || "unlabelled"} · ${new Date(doc.ingested_at).toLocaleDateString()}`,
       ),
     );
+    const tag = element("span", doc.current ? "version-current" : "version-old",
+      doc.current ? "Current" : "Archived");
+    info.append(element("small", "", "Revision " + doc.content_hash.slice(0, 8) +
+      " · " + new Date(doc.ingested_at).toLocaleTimeString()));
+    row.append(element("span", "document-symbol", "▤"), info, tag);
+    if (!doc.current) {
+      const activate = element("button", "secondary-button", "Make current");
+      activate.onclick = async () => {
+        activate.disabled = true;
+        try {
+          await jsonApi("/api/documents/" + doc.id + "/activate", {});
+          $("#search-results").replaceChildren();
+          await loadDocuments();
+          notice("Current revision changed. Previous chat citations remain as saved.");
+        } catch (err) { notice(err.message); activate.disabled = false; }
+      };
+      row.append(activate);
+    }
     const remove = element("button", "delete-button", "Delete");
     remove.type = "button";
     remove.setAttribute("aria-label", `Delete document ${doc.filename}`);
     remove.addEventListener("click", async () => {
+      if (doc.versions > 1 && !confirm(doc.current
+        ? "Delete this revision? The newest remaining version will become current."
+        : "Permanently delete this archived revision?")) return;
       remove.disabled = true;
       try {
         await api(`/api/documents/${doc.id}`, { method: "DELETE" });
@@ -366,7 +387,7 @@ async function loadDocuments() {
         remove.disabled = false;
       }
     });
-    row.append(element("span", "document-symbol", "▤"), info, remove);
+    row.append(remove);
     list.append(row);
   }
 }
@@ -386,9 +407,10 @@ $("#upload-form").addEventListener("submit", async (event) => {
       await api("/api/documents/upload", { method: "POST", body: data })
     ).json();
     await loadDocuments();
+    $("#search-results").replaceChildren();
     $("#upload-form").reset();
     notice(
-      `Indexed ${result.filename}: ${result.chunk_count} chunks. Identical uploads are deduplicated.`,
+      `Checked ${result.filename} · ${result.chunk_count} chunks. Identical uploads keep the current selection.`,
     );
   } catch (error) {
     notice(error.message);

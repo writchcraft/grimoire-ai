@@ -1066,3 +1066,9 @@ select option { background: #241831; color: var(--text); }
 .thread-row:not([hidden]) {display:flex;align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--border)}
 .thread-row button:first-child {flex:1;text-align:left;overflow-wrap:anywhere;min-width:0;font-size:16px}
 .turn-info {display:block;margin-top:5px}
+
+.version-current,.version-old {font-size:12px;padding:5px 10px;border-radius:14px}
+.version-current {color:#9de6c9;background:#183331}
+.version-old {color:#d9c8e9;background:#372644}
+.document-row {flex-wrap:wrap}
+.document-row .document-info {min-width:135px}

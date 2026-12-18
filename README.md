@@ -20,6 +20,18 @@ Say I ask **“What port does Grafana use?”** My [example setup notes](data/ex
 
 This approach is called **retrieval-augmented generation (RAG)**. I can update a setup guide and index the new version without training a model. I still check the citations because even a correct quote can come from outdated notes.
 
+## What happens when a setup guide changes?
+
+I tried changing Grafana's port in my sample notes from 3000 to 3100. I wanted the assistant to find the new port without losing the original instructions.
+
+![Two versions of monitoring.md, with one current and one available to restore](docs/screenshots/versions.png)
+
+Under **Knowledge**, upload an edited file with the same source path and service label. Browser uploads use the filename as the path. The new revision becomes **Current**. Choose **Make current** on an archived copy to roll back. Uploading identical content again keeps your selection. Deleting the current revision promotes the newest remaining one.
+
+I used [SQLite](backend/app/services/storage.py) to keep the selection across restarts. I filter both keyword searches and Qdrant's similarity search before ranking results so older versions can't take up the available places. When opening an older database, Grimoire uses the most recent upload in each group by default.
+
+Changing the service label starts a separate group. Saved chats keep their original quotes. Start a fresh chat after changing a guide if you want to exclude earlier conversation context. Archived uploads still take up disk space and remain on the server until deleted.
+
 ## Picking up an investigation later
 
 I added **Saved chats** so I could close the browser and come back to an answer with the source material still attached. In this example I renamed the Grafana conversation, searched for it and reopened the original answer about port 3000.
